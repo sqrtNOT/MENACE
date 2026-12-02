@@ -3,6 +3,8 @@
 An interactive 3D replica of Donald Michie's 1961 **M**atchbox **E**ducable **N**oughts **A**nd **C**rosses **E**ngine.
 304 matchboxes, one per position, are filled with beads and learn tic-tac-toe by reinforcement.
 
+**▶ [Play it in your browser](https://sqrtnot.github.io/MENACE/)** · [20-second demo video](demo/menace-demo.mp4)
+
 ## Run it
 
 ```bash
