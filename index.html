@@ -4,13 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>MENACE · the matchbox machine that learns</title>
-  <meta name="description" content="An interactive replica of Donald Michie's 1961 MENACE: 304 matchboxes full of beads that learn to play noughts and crosses." />
+  <meta name="description" content="An interactive replica of Donald Michie's 1961 MENACE: 304 matchboxes full of beads that learn to play tic-tac-toe." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='8' width='26' height='18' rx='2' fill='%23c9a46a'/%3E%3Crect x='3' y='8' width='26' height='6' rx='2' fill='%238a5a2b'/%3E%3Ccircle cx='16' cy='20' r='4' fill='%23f4c84a'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <div id="app">
-    <canvas id="scene" aria-label="3D view of the MENACE matchbox cabinet, a noughts and crosses board and bead bowls"></canvas>
+    <canvas id="scene" aria-label="3D view of the MENACE matchbox cabinet, a tic-tac-toe board and bead bowls"></canvas>
 
     <header class="topbar">
       <div class="brand">
@@ -52,16 +52,6 @@
           <input type="range" id="set-speed" min="0.5" max="6" step="0.5" value="1" />
         </label>
         <label class="row check"><input type="checkbox" id="set-follow" checked /> Camera follows the action</label>
-        <label class="row">Colour-vision simulation
-          <select id="set-cvd">
-            <option value="none">Normal colour vision</option>
-            <option value="protan">Protanopia (no red cones)</option>
-            <option value="deutan">Deuteranopia (no green cones)</option>
-            <option value="tritan">Tritanopia (no blue cones)</option>
-            <option value="achroma">Achromatopsia (no colour)</option>
-          </select>
-        </label>
-        <p class="hint">Every bead has a unique raised pattern as well as a colour, so it stays identifiable under every simulation.</p>
         <h3>MENACE's rules</h3>
         <label class="row">When a box runs out of beads
           <select id="set-empty">
@@ -85,12 +75,6 @@
     <div id="loading"><div class="spinner"></div><p>Polishing 304 matchboxes…</p></div>
   </div>
 
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <filter id="cvd-protan" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="0.152286 1.052583 -0.204868 0 0  0.114503 0.786281 0.099216 0 0  -0.003882 -0.048116 1.051998 0 0  0 0 0 1 0"/></filter>
-    <filter id="cvd-deutan" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="0.367322 0.860646 -0.227968 0 0  0.280085 0.672501 0.047413 0 0  -0.011820 0.042940 0.968881 0 0  0 0 0 1 0"/></filter>
-    <filter id="cvd-tritan" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="1.255528 -0.076749 -0.178779 0 0  -0.078411 0.930809 0.147602 0 0  0.004733 0.691367 0.303900 0 0  0 0 0 1 0"/></filter>
-    <filter id="cvd-achroma" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0 0 0 1 0"/></filter>
-  </svg>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

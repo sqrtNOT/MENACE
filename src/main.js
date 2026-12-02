@@ -14,7 +14,7 @@ const PREFS = 'menace-prefs-v1';
 // ------------------------------------------------------------------ state
 const menace = new Menace();
 try { const s = localStorage.getItem(STORE); if (s) menace.load(s); } catch { /* fresh machine */ }
-const prefs = { speed: 1.5, follow: true, cvd: 'none' };
+const prefs = { speed: 1.5, follow: true };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS) || '{}')); } catch { /* defaults */ }
 const save = () => { try { localStorage.setItem(STORE, menace.serialize()); localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* storage unavailable */ } };
 
@@ -74,7 +74,7 @@ function boot() {
   world.go('overview', null, 2.2, true).then(() => {
     // don't talk over something the user already started during the intro
     if (state.phase !== 'idle' || state.training || state.inspecting || state.resetting) return;
-    caption('Welcome', 'This is MENACE: 304 matchboxes that learn noughts and crosses. Press <b>New game</b>; MENACE (X) moves first.');
+    caption('Welcome', 'This is MENACE: 304 matchboxes that learn tic-tac-toe. Press <b>New game</b>; MENACE (X) moves first.');
   });
 }
 
@@ -790,14 +790,13 @@ function buildUI() {
   // legend
   $('#legend').innerHTML = `<details open><summary>Bead key</summary>
     <div class="grid">${PATTERNS.map((p, i) => `<div class="cell" title="${p.desc}">${swatchImg(i, 30)}<span>${p.name}</span></div>`).join('')}</div>
-    <p>Laid out like the board: each bead names one square of a box's drawing. The pattern alone identifies it, so colour is never needed.</p></details>`;
+    <p>Laid out like the board: each bead names one square of a box's drawing.</p></details>`;
 
   // settings
   const dlg = $('#settings');
   $('#btn-settings').addEventListener('click', () => { syncSettings(); dlg.showModal(); });
   $('#set-speed').addEventListener('input', (e) => { prefs.speed = anim.speed = +e.target.value; $('#speed-out').textContent = prefs.speed + '×'; save(); });
   $('#set-follow').addEventListener('change', (e) => { prefs.follow = world.followCamera = e.target.checked; save(); });
-  $('#set-cvd').addEventListener('change', (e) => { prefs.cvd = e.target.value; applyCvd(); save(); });
   $('#set-empty').addEventListener('change', (e) => { menace.config.emptyBox = e.target.value; save(); refreshReach(true); });
   for (const k of ['win', 'draw', 'loss']) $('#set-' + k).addEventListener('change', (e) => {
     const el = e.target, v = Math.min(+el.max, Math.max(+el.min, Math.round(+el.value) || 0));
@@ -812,19 +811,13 @@ function buildUI() {
     resetBoxes(true);
   });
   dlg.addEventListener('close', () => { armed = false; $('#btn-reset').textContent = 'Reset MENACE (forget everything)'; });
-  applyCvd();
   renderScore(); renderTimeline(); updateButtons(); renderLearnRewards();
 }
 function syncSettings() {
   $('#set-speed').value = prefs.speed; $('#speed-out').textContent = prefs.speed + '×';
-  $('#set-follow').checked = prefs.follow; $('#set-cvd').value = prefs.cvd;
+  $('#set-follow').checked = prefs.follow;
   $('#set-empty').value = menace.config.emptyBox;
   $('#set-win').value = menace.config.reward.win; $('#set-draw').value = menace.config.reward.draw; $('#set-loss').value = menace.config.reward.loss;
-}
-function applyCvd() {
-  const app = $('#app');
-  app.className = app.className.replace(/cvd-\w+/g, '').trim();
-  if (prefs.cvd !== 'none') app.classList.add('cvd-' + prefs.cvd);
 }
 function waitIdle() { return new Promise((r) => { const t = () => (state.phase === 'idle' ? r() : setTimeout(t, 50)); t(); }); }
 
@@ -1089,10 +1082,7 @@ function learnHTML() {
   <div class="chapter"><span class="num">Chapter 7</span><h4>From matchboxes to modern AI</h4>
     <p>MENACE is an early example of <strong>reinforcement learning</strong>. The beads are its <em>policy</em> (how likely each move is), the game result is its <em>reward</em>, and the bead update is its <em>learning rule</em>. Drawing at random gives <em>exploration</em> for free: unlikely moves still get tried now and then.</p>
     <div class="callout">The end-of-game update isn't backpropagation: there are no gradients or layers. It tackles the same core question, though: how much did each earlier decision contribute to the result? Modern systems replace 304 boxes with a neural network that can generalise to positions it has never seen.</div>
-    <button class="btn show" data-show="train">Train it 1,000 games</button></div>
-  <div class="chapter"><span class="num">Chapter 8</span><h4>Designed for every eye</h4>
-    <p>Each bead has a colour <em>and</em> a unique raised pattern: bands, dots, checks, zigzags, rings, segments, hatching, stars or waves. You can tell them apart without colour, and the lighting picks out the texture. Try a colour-vision simulation to see for yourself.</p>
-    <button class="btn show" data-show="cvd">Simulate colour blindness</button></div>`;
+    <button class="btn show" data-show="train">Train it 1,000 games</button></div>`;
 }
 
 async function showMe(what) {
@@ -1100,5 +1090,4 @@ async function showMe(what) {
   if (what === 'first') inspect(0);
   if (what === 'play') { setTab('play'); if (state.phase === 'idle') playGame('human'); }
   if (what === 'train') { setTab('train'); fastTrain(1000); }
-  if (what === 'cvd') { syncSettings(); $('#settings').showModal(); $('#set-cvd').focus(); }
 }

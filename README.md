@@ -21,13 +21,8 @@ npm test         # engine checks: 304 boxes, symmetry, learning
 | `src/engine.js` | Pure game logic: box generation with symmetry reduction (1 + 12 + 108 + 183 = 304), bead drawing, Michie's +3/+1/−1 update, random/sloppy/perfect opponents, fast self-play |
 | `src/scene.js` | three.js world: wooden cabinet of instanced matchboxes with a label atlas, sliding-tray matchbox models, board, bowls, PBR-lit marbles, camera choreography |
 | `src/physics.js` | Small position-based marble simulator per tray/bowl. Tray motion becomes a fictitious force, so shaking really jostles the marbles, and they roll with correct rotation |
-| `src/patterns.js` | The nine bead designs: colour **plus** a unique raised pattern (also used as bump and roughness maps) so beads never rely on colour |
+| `src/patterns.js` | The nine bead designs: colour plus a raised pattern (also used as bump and roughness maps) |
 | `src/main.js` | Game flow and animations (pull box → shake → draw → play → reinforce → return), UI panels, inspector, training chart |
-
-## Accessibility
-- Every bead has a colour from the Okabe–Ito palette *and* one of nine textures (bands, dots, checks, zigzag, rings, segments, hatch, stars, waves). The texture is physically raised and catches the light.
-- Settings → *Colour-vision simulation* previews protanopia, deuteranopia, tritanopia and achromatopsia.
-- Hover any marble for its name and meaning. The training chart uses textures plus a table view.
 
 ## Notes on faithfulness
 - MENACE plays X and moves first. Boxes start with 4/3/2/1 beads per move for its moves 1/3/5/7, and symmetric positions only hold one bead pattern per set of equivalent moves.
