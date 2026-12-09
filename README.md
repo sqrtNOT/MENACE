@@ -13,6 +13,7 @@ npm install
 npm run dev      # http://localhost:5173
 npm run build    # static site in dist/
 npm test         # engine checks: 304 boxes, symmetry, learning
+npm run bake     # redraw the wood and bead textures in src/textures/ (needs Chromium)
 ```
 
 ## What's inside
@@ -23,6 +24,7 @@ npm test         # engine checks: 304 boxes, symmetry, learning
 | `src/scene.js` | The 3D visual environment and animations. This handles drawing the MENACE cabinet, opening boxes, camera movements, etc.|
 | `src/physics.js` | Small position-based simulator for marble physics inside of the trays and bowls.|
 | `src/patterns.js` | The nine bead designs: colour plus a raised pattern (also used as bump and roughness maps) |
+| `src/texturegen.js` | Draws the wood, matchbox paper and bead textures. `npm run bake` runs it once and saves the images to `src/textures/`, so the game doesn't compute them at startup. |
 | `src/main.js` | Game flow and animations (pull box → shake → draw → play → reinforce → return), UI panels, inspector, training chart |
 
 ## Notes on faithfulness

@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { anim, ease } from './anim.js';
 import { Container, MARBLE_R, STEP } from './physics.js';
-import { PATTERNS, makeMarbleMaps, marbleSwatch } from './patterns.js';
+import { PATTERNS, marbleSwatch } from './patterns.js';
 import { drawBoard, INK } from './draw2d.js';
 import { boxState, FULL_AT, sampleCounts } from './engine.js';
 
@@ -21,40 +21,27 @@ export const VISIBLE_CAP = FULL_AT; // max marbles physically shown per tray (be
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function rand(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
-function woodTexture(base, dark, seed = 1, w = 1024, h = 1024, ringScale = 1) {
-  const c = canvas(w, h), ctx = c.getContext('2d'), r = rand(seed);
-  ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
-  for (let i = 0; i < 260; i++) {
-    const y0 = r() * h, amp = 4 + r() * 18 * ringScale, freq = 0.002 + r() * 0.006, ph = r() * 6;
-    ctx.strokeStyle = dark; ctx.globalAlpha = 0.03 + r() * 0.12; ctx.lineWidth = 0.6 + r() * 2.6;
-    ctx.beginPath();
-    for (let x = 0; x <= w; x += 8) {
-      const y = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3.1 + ph * 2) * amp * 0.25;
-      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  const img = ctx.getImageData(0, 0, w, h);
-  for (let i = 0; i < img.data.length; i += 4) { const n = (r() - 0.5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+// Wood, kraft-paper and bead textures are drawn once by `npm run bake` (src/texturegen.js) and
+// shipped as images, so startup only has to download and decode them.
+const BAKED = import.meta.glob('./textures/*.webp', { eager: true, query: '?url', import: 'default' });
+const textures = {};
+export async function loadTextures() {
+  const loader = new THREE.TextureLoader();
+  await Promise.all(Object.entries(BAKED).map(async ([file, url]) => {
+    textures[file.slice('./textures/'.length, -'.webp'.length)] = await loader.loadAsync(url);
+  }));
+}
+// a loaded texture, set up as colour (sRGB) or data (bump/roughness), tiling or not
+function baked(name, { srgb = true, repeat = false, anisotropy = 1 } = {}) {
+  const t = textures[name];
+  if (!t) throw new Error(`missing baked texture ${name}; run npm run bake`);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = anisotropy;
   return t;
 }
-function kraftTexture(base, seed = 3) {
-  const w = 256, c = canvas(w, w), ctx = c.getContext('2d'), r = rand(seed);
-  ctx.fillStyle = base; ctx.fillRect(0, 0, w, w);
-  const img = ctx.getImageData(0, 0, w, w);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = (r() - 0.5) * 16 + (r() < 0.01 ? -40 : 0);
-    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n * 0.8;
-  }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
+const wood = (name) => baked(`wood-${name}`, { repeat: true, anisotropy: 8 });
+const kraft = (name) => baked(`kraft-${name}`, { repeat: true });
 
 // End label of a box: mini drawing + number + bead count. Shared by the cabinet atlas and models.
 // The label changes character with the box's state so it reads at a glance, without relying on colour:
@@ -125,11 +112,10 @@ class MarbleSystem {
   constructor(scene, cap = 700) {
     this.list = [];
     this.meshes = PATTERNS.map((p, i) => {
-      const maps = makeMarbleMaps(i);
-      const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+      const tex = (k, srgb) => baked(`bead${i}-${k}`, { srgb, anisotropy: 8 });
       const mat = new THREE.MeshPhysicalMaterial({
-        map: tex(maps.color, true), bumpMap: tex(maps.bump), bumpScale: 1.6,
-        roughnessMap: tex(maps.rough), roughness: 1, metalness: 0,
+        map: tex('color', true), bumpMap: tex('bump', false), bumpScale: 1.6,
+        roughnessMap: tex('rough', false), roughness: 1, metalness: 0,
         clearcoat: 1, clearcoatRoughness: 0.07, sheen: 0, specularIntensity: 0.6,
       });
       const geo = new THREE.SphereGeometry(MARBLE_R, 32, 20);
@@ -286,8 +272,8 @@ export class World {
     this.followCamera = true;
 
     this.mats = {
-      sleeve: new THREE.MeshStandardMaterial({ map: kraftTexture('#b98d55', 3), roughness: 0.85 }),
-      tray: new THREE.MeshStandardMaterial({ map: kraftTexture('#e2d6bd', 7), roughness: 0.9 }),
+      sleeve: new THREE.MeshStandardMaterial({ map: kraft('sleeve'), roughness: 0.85 }),
+      tray: new THREE.MeshStandardMaterial({ map: kraft('tray'), roughness: 0.9 }),
     };
     this.buildLights();
     this.buildTable();
@@ -379,7 +365,7 @@ export class World {
   }
 
   buildTable() {
-    const tex = woodTexture('#8a6440', '#3d2814', 11, 1024, 1024, 1.4);
+    const tex = wood('table');
     tex.repeat.set(2, 1);
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0 });
     const top = new THREE.Mesh(new RoundedBoxGeometry(190, 4, 110, 4, 1.2), mat);
@@ -411,10 +397,10 @@ export class World {
     });
     this.sectionTops = [];
     // frame
-    const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#5a3a22', '#21140a', 5, 1024, 1024, 0.8), roughness: 0.45 });
+    const woodMat = new THREE.MeshStandardMaterial({ map: wood('cabinet'), roughness: 0.45 });
     const W = COLS * PITCH_X + 1.2, D = BOX.L + 1.4, side = 1.6;
     const cab = (this.cabinet = new THREE.Group());
-    const addB = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.25), wood); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; cab.add(m); return m; };
+    const addB = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.25), woodMat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; cab.add(m); return m; };
     const zc = CAB_FRONT_Z - D / 2 + 0.4;
     addB(W + 2 * side, 1.6, D + 0.6, 0, baseY - 0.8, zc); // plinth
     addB(W + 2 * side, 1.4, D + 0.6, 0, baseY + totalH + 0.7, zc); // top
@@ -588,8 +574,8 @@ export class World {
     const B = BOARD;
     const g = (this.board = new THREE.Group());
     g.position.set(B.x, 0, B.z);
-    const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#3b2a1e', '#120b06', 21, 1024, 1024, 0.6), roughness: 0.35 });
-    const slab = new THREE.Mesh(new RoundedBoxGeometry(B.size, B.top, B.size, 4, 0.5), wood);
+    const woodMat = new THREE.MeshStandardMaterial({ map: wood('board'), roughness: 0.35 });
+    const slab = new THREE.Mesh(new RoundedBoxGeometry(B.size, B.top, B.size, 4, 0.5), woodMat);
     slab.position.y = B.top / 2; slab.castShadow = slab.receiveShadow = true; g.add(slab);
     const groove = new THREE.MeshStandardMaterial({ color: '#d8c39a', roughness: 0.4, metalness: 0.3 });
     for (let i = 1; i < 3; i++) {
@@ -703,7 +689,7 @@ export class World {
 
   // ------------------------------------------------------------ bowls & spots
   buildBowls() {
-    const mat = new THREE.MeshStandardMaterial({ map: woodTexture('#7b5130', '#2c1a0c', 31, 512, 512, 0.6), roughness: 0.4, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({ map: wood('bowl'), roughness: 0.4, side: THREE.DoubleSide });
     const bowl = (x, z, R) => {
       const pts = [];
       for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI / 2; pts.push(new THREE.Vector2(R * 0.55 + Math.sin(a) * R * 0.5, 2.4 - Math.cos(a) * 2.4 + 0.2)); }

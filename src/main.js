@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Menace, OPPONENTS, playFast, playTraced, winner, winningLine, isFull, TRANSFORMS, STAGE_TURNS, boxState, FULL_AT, reachableBoxes } from './engine.js';
-import { World, BOX, BOARD, VISIBLE_CAP, drawEndLabel } from './scene.js';
+import { World, BOX, BOARD, VISIBLE_CAP, drawEndLabel, loadTextures } from './scene.js';
 import { anim, ease } from './anim.js';
 import { PATTERNS, swatchURL, tileURL, SQUARE_NAMES } from './patterns.js';
 import { boardSVG } from './draw2d.js';
@@ -53,9 +53,16 @@ function refreshReach(force = false) {
 const swatchImg = (p, size = 22) => `<img src="${swatchURL(p, 64)}" width="${size}" height="${size}" alt="${pname(p)} bead">`;
 
 // ------------------------------------------------------------------ boot
+// start downloading the textures right away; the scene is built once they have arrived
+const texturesReady = loadTextures();
 window.addEventListener('DOMContentLoaded', () => setTimeout(boot, 30));
 
-function boot() {
+async function boot() {
+  try { await texturesReady; } catch (e) {
+    console.error(e);
+    $('#loading p').textContent = 'Could not load the textures. Check your connection and reload.';
+    return;
+  }
   world = new World($('#scene'), menace.boxes);
   supportChanged();
   world.unreachable = unreachableSet();
