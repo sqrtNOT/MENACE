@@ -28,9 +28,8 @@ function woodCanvas(base, dark, seed = 1, w = 1024, h = 1024, ringScale = 1) {
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
-  const img = ctx.getImageData(0, 0, w, h);
-  for (let i = 0; i < img.data.length; i += 4) { const n = (r() - 0.5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
-  ctx.putImageData(img, 0, 0);
+  // No per-pixel noise here: it is barely visible, but it is what lossy WebP handles worst (blocky
+  // smears at moderate quality, ~4x the file size at high quality).
   return c;
 }
 
@@ -119,15 +118,16 @@ function swatchCanvas(i, size = 64) {
 }
 
 // Every baked texture: name -> [canvas, WebP quality]. Quality 1 is lossless, for the bead bump and
-// roughness maps (their edges shape the raised patterns). The colour maps and the small UI swatches
-// are lossy: 0.8 drops most of the per-pixel noise, which barely shows but triples the file size;
-// the kraft paper keeps it at 0.9, since that noise is its look.
+// roughness maps (their edges shape the raised patterns). The rest are lossy: the smooth wood grain
+// at 0.95, since lower settings smear it into visible blocks when the camera is close; the kraft
+// paper at 0.9 (its noise is its look); the bead colour maps at 0.8 and swatches at 0.9 (both small
+// on screen).
 export function bakeAll() {
   const out = {
-    'wood-table': [woodCanvas('#8a6440', '#3d2814', 11, 1024, 1024, 1.4), 0.8],
-    'wood-cabinet': [woodCanvas('#5a3a22', '#21140a', 5, 1024, 1024, 0.8), 0.8],
-    'wood-board': [woodCanvas('#3b2a1e', '#120b06', 21, 1024, 1024, 0.6), 0.8],
-    'wood-bowl': [woodCanvas('#7b5130', '#2c1a0c', 31, 512, 512, 0.6), 0.8],
+    'wood-table': [woodCanvas('#8a6440', '#3d2814', 11, 1024, 1024, 1.4), 0.95],
+    'wood-cabinet': [woodCanvas('#5a3a22', '#21140a', 5, 1024, 1024, 0.8), 0.95],
+    'wood-board': [woodCanvas('#3b2a1e', '#120b06', 21, 1024, 1024, 0.6), 0.95],
+    'wood-bowl': [woodCanvas('#7b5130', '#2c1a0c', 31, 512, 512, 0.6), 0.95],
     'kraft-sleeve': [kraftCanvas('#b98d55', 3), 0.9],
     'kraft-tray': [kraftCanvas('#e2d6bd', 7), 0.9],
   };
