@@ -1,5 +1,5 @@
 // 2D drawings of boards: canvas (for 3D labels) and SVG (for the HTML UI).
-import { marbleSwatch, swatchURL } from './patterns.js';
+import { marbleSwatch, swatchURL } from './swatches.js';
 
 export const INK = '#2a2118';
 

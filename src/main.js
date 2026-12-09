@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { Menace, OPPONENTS, playFast, playTraced, winner, winningLine, isFull, TRANSFORMS, STAGE_TURNS, boxState, FULL_AT, reachableBoxes } from './engine.js';
 import { World, BOX, BOARD, VISIBLE_CAP, drawEndLabel, loadTextures } from './scene.js';
 import { anim, ease } from './anim.js';
-import { PATTERNS, swatchURL, tileURL, SQUARE_NAMES } from './patterns.js';
+import { PATTERNS, tileURL, SQUARE_NAMES } from './patterns.js';
+import { swatchURL, swatchesReady } from './swatches.js';
 import { boardSVG } from './draw2d.js';
 import { MARBLE_R } from './physics.js';
 
@@ -53,16 +54,18 @@ function refreshReach(force = false) {
 const swatchImg = (p, size = 22) => `<img src="${swatchURL(p, 64)}" width="${size}" height="${size}" alt="${pname(p)} bead">`;
 
 // ------------------------------------------------------------------ boot
-// start downloading the textures right away; the scene is built once they have arrived
+// Start downloading the textures right away. The scene is built and its shaders compiled while they
+// arrive; nothing is drawn until both are done.
 const texturesReady = loadTextures();
+texturesReady.catch(() => {}); // reported by boot()
 window.addEventListener('DOMContentLoaded', () => setTimeout(boot, 30));
+const loadFailed = (e) => {
+  console.error(e);
+  $('#loading p').textContent = 'Could not load MENACE\'s images. Check your connection and reload.';
+};
 
 async function boot() {
-  try { await texturesReady; } catch (e) {
-    console.error(e);
-    $('#loading p').textContent = 'Could not load the textures. Check your connection and reload.';
-    return;
-  }
+  try { await swatchesReady; } catch (e) { loadFailed(e); return; } // tiny; the box labels need them
   world = new World($('#scene'), menace.boxes);
   supportChanged();
   world.unreachable = unreachableSet();
@@ -76,9 +79,19 @@ async function boot() {
   setupPointer();
   if (import.meta.env.DEV) window.__menace = { world, anim, state, menace, run: async (sec, fps = 30) => { for (let i = 0; i < sec * fps; i++) { world.tick(1 / fps); for (let k = 0; k < 20; k++) await null; } } };
   world.onFrame.push(updateFloaters, updateRing);
-  setTimeout(() => $('#loading').classList.add('done'), 200);
   world.camera.position.set(0, 95, 150);
-  world.go('overview', null, 2.2, true).then(() => {
+  try {
+    await Promise.all([texturesReady, world.renderer.compileAsync(world.scene, world.camera)]);
+  } catch (e) { loadFailed(e); return; }
+  world.ready = true;
+  requestAnimationFrame(() => $('#loading').classList.add('done')); // once the first frame is drawn
+  // Intro: a short camera move on the real clock (so a slow machine doesn't play it in slow motion).
+  // Any click, scroll or key skips it.
+  const skip = () => anim.skipRealTime();
+  const inputs = ['pointerdown', 'wheel', 'keydown'];
+  inputs.forEach((ev) => window.addEventListener(ev, skip, { passive: true }));
+  world.go('overview', null, 1.2, true, { realTime: true }).then(() => {
+    inputs.forEach((ev) => window.removeEventListener(ev, skip));
     // don't talk over something the user already started during the intro
     if (state.phase !== 'idle' || state.training || state.inspecting || state.resetting) return;
     caption('Welcome', 'This is MENACE: 304 matchboxes that learn tic-tac-toe. Press <b>New game</b>; MENACE (X) moves first.');
@@ -777,7 +790,8 @@ function buildUI() {
     </div>
     <div class="box-grid" id="box-grid"></div>`;
   $('#box-filters').addEventListener('click', (e) => { const b = e.target.closest('[data-filter]'); if (!b) return; state.boxFilter = b.dataset.filter; renderBoxes(); applyCabinetView(true, true); });
-  renderBoxKey();
+  // the example labels are only drawn when someone opens this section
+  $('details.box-key').addEventListener('toggle', (e) => { if (e.target.open && !$('#box-key').childElementCount) renderBoxKey(); });
   let boxArmed = false;
   const rb = $('#btn-reset-boxes');
   rb.addEventListener('click', () => {

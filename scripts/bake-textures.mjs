@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = path.join(root, 'src'), out = path.join(src, 'textures');
-const LOSSY_QUALITY = 0.9;
 
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const page = await browser.newPage();
@@ -21,10 +20,10 @@ await page.route('http://bake.local/**', (route) => {
   route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(src, p)) });
 });
 await page.goto('http://bake.local/');
-const files = await page.evaluate(async (q) => {
+const files = await page.evaluate(async () => {
   const { bakeAll } = await import('/texturegen.js');
-  return Object.entries(bakeAll()).map(([name, [c, kind]]) => [name, c.toDataURL('image/webp', kind === 'lossy' ? q : 1)]);
-}, LOSSY_QUALITY);
+  return Object.entries(bakeAll()).map(([name, [c, quality]]) => [name, c.toDataURL('image/webp', quality)]);
+});
 await browser.close();
 
 fs.mkdirSync(out, { recursive: true });

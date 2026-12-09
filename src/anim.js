@@ -16,16 +16,18 @@ export const ease = {
 
 class Animator {
   constructor() { this.tweens = []; this.speed = 1; this.instant = false; }
-  tween(duration, fn, e = ease.inOut) {
+  // opts.realTime: advance by wall-clock time, not scaled by speed and not slowed when frames are slow
+  tween(duration, fn, e = ease.inOut, opts = {}) {
     if (this.instant || duration <= 0) { fn(1, 1); return Promise.resolve(); }
-    return new Promise((resolve) => this.tweens.push({ t: 0, duration, fn, e, resolve }));
+    return new Promise((resolve) => this.tweens.push({ t: 0, duration, fn, e, resolve, realTime: !!opts.realTime }));
   }
   wait(duration) { return this.tween(duration, () => {}, ease.linear); }
-  update(dt) {
+  // dt is the frame time capped for physics; realDt is the actual frame time (capped far higher)
+  update(dt, realDt = dt) {
     const sdt = dt * this.speed;
     const done = [];
     for (const tw of this.tweens) {
-      tw.t = Math.min(tw.duration, tw.t + sdt);
+      tw.t = Math.min(tw.duration, tw.t + (tw.realTime ? realDt : sdt));
       const k = tw.t / tw.duration;
       tw.fn(tw.e(k), k);
       if (k >= 1) done.push(tw);
@@ -36,6 +38,8 @@ class Animator {
     }
     return sdt;
   }
+  // jump every real-time tween (the intro) to its end
+  skipRealTime() { for (const tw of this.tweens) if (tw.realTime) tw.t = tw.duration; }
   finishAll() { const ts = this.tweens; this.tweens = []; ts.forEach((t) => { t.fn(1, 1); t.resolve(); }); }
 }
 export const anim = new Animator();

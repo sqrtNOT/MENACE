@@ -5,7 +5,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { anim, ease } from './anim.js';
 import { Container, MARBLE_R, STEP } from './physics.js';
-import { PATTERNS, marbleSwatch } from './patterns.js';
+import { PATTERNS } from './patterns.js';
+import { marbleSwatch } from './swatches.js';
 import { drawBoard, INK } from './draw2d.js';
 import { boxState, FULL_AT, sampleCounts } from './engine.js';
 
@@ -19,17 +20,26 @@ export const VISIBLE_CAP = FULL_AT; // max marbles physically shown per tray (be
 
 // ---------------------------------------------------------------- textures
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-function rand(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 // Wood, kraft-paper and bead textures are drawn once by `npm run bake` (src/texturegen.js) and
-// shipped as images, so startup only has to download and decode them.
-const BAKED = import.meta.glob('./textures/*.webp', { eager: true, query: '?url', import: 'default' });
+// shipped as images. loadTextures() starts every download and hands back the textures at once, still
+// empty, so the scene can be built and its shaders compiled while the images arrive. Each image is
+// sent to the GPU as soon as it lands (once the World has a renderer), spreading that cost out.
+const BAKED = import.meta.glob(['./textures/*.webp', '!./textures/swatch*.webp'], { eager: true, query: '?url', import: 'default' });
 const textures = {};
-export async function loadTextures() {
+let upload = null; // renderer.initTexture, once there is a renderer
+const landed = []; // images that arrived before that
+export function loadTextures() {
   const loader = new THREE.TextureLoader();
-  await Promise.all(Object.entries(BAKED).map(async ([file, url]) => {
-    textures[file.slice('./textures/'.length, -'.webp'.length)] = await loader.loadAsync(url);
-  }));
+  return Promise.all(Object.entries(BAKED).map(([file, url]) => new Promise((resolve, reject) => {
+    const t = loader.load(url, () => { if (upload) upload(t); else landed.push(t); resolve(); }, undefined,
+      () => reject(new Error(`could not load ${url}`)));
+    textures[file.slice('./textures/'.length, -'.webp'.length)] = t;
+  })));
+}
+function uploadTexturesWith(renderer) {
+  upload = (t) => renderer.initTexture(t);
+  landed.splice(0).forEach(upload);
 }
 // a loaded texture, set up as colour (sRGB) or data (bump/roughness), tiling or not
 function baked(name, { srgb = true, repeat = false, anisotropy = 1 } = {}) {
@@ -270,6 +280,7 @@ export class World {
     this.containers = [];
     this.models = [];
     this.followCamera = true;
+    this.ready = false; // set by boot() once textures and shaders are ready; nothing is drawn before
 
     this.mats = {
       sleeve: new THREE.MeshStandardMaterial({ map: kraft('sleeve'), roughness: 0.85 }),
@@ -282,6 +293,7 @@ export class World {
     this.buildBowls();
     this.marbles = new MarbleSystem(s);
     this.fillSupply();
+    uploadTexturesWith(r); // every texture's options are set by now
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -291,21 +303,21 @@ export class World {
     this.last = performance.now();
     this.onFrame = [];
     const loop = (now) => {
-      const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
-      this.tick(dt);
+      const elapsed = (now - this.last) / 1000; this.last = now;
+      this.tick(Math.min(0.05, elapsed), Math.min(0.25, elapsed));
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }
 
-  tick(dt) {
-    const sdt = anim.update(dt);
+  tick(dt, realDt = dt) {
+    const sdt = anim.update(dt, realDt);
     this.stepPhysics(sdt);
     this.controls.update();
     this.onFrame.forEach((f) => f(dt));
     this.updateGlow(dt);
     this.marbles.sync();
-    this.renderer.render(this.scene, this.camera);
+    if (this.ready) this.renderer.render(this.scene, this.camera);
   }
 
   resize() {
@@ -788,12 +800,12 @@ export class World {
   }
 
   // ------------------------------------------------------------ camera
-  async flyCamera(pos, target, dur = 1.2, force = false) {
+  async flyCamera(pos, target, dur = 1.2, force = false, opts = {}) {
     if (!this.followCamera && !force) return;
     const c = this.camera, ctl = this.controls;
     const p0 = c.position.clone(), t0 = ctl.target.clone();
     ctl.enabled = false;
-    await anim.tween(dur, (e) => { c.position.lerpVectors(p0, pos, e); ctl.target.lerpVectors(t0, target, e); }, ease.inOut);
+    await anim.tween(dur, (e) => { c.position.lerpVectors(p0, pos, e); ctl.target.lerpVectors(t0, target, e); }, ease.inOut, opts);
     ctl.enabled = true;
   }
   view(name, arg) {
@@ -810,12 +822,12 @@ export class World {
       case 'inspect': { const p = this.inspectSpot; return [V(p.x + 9, 16, p.z + 15), V(p.x, 1, p.z + 2.5)]; }
     }
   }
-  go(name, arg, dur = 1.2, force = false) {
+  go(name, arg, dur = 1.2, force = false, opts = {}) {
     const [p, t] = this.view(name, arg);
     // portrait / narrow views need the camera further back to fit the same things in
     const k = this.fitK || 1;
     p.sub(t).multiplyScalar(k).add(t);
-    return this.flyCamera(p, t, dur, force);
+    return this.flyCamera(p, t, dur, force, opts);
   }
 
   project(v) {
