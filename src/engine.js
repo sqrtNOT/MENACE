@@ -115,7 +115,7 @@ export function generateBoxes() {
 export const DEFAULT_CONFIG = {
   initial: [4, 3, 2, 1], // beads per move in stage 1..4 boxes (Michie)
   reward: { win: 3, draw: 1, loss: -1 },
-  emptyBox: 'refill', // 'refill' (keeps learning) or 'resign' (Michie's original rule)
+  emptyBox: 'refill', // box #1 only: 'refill' (keeps learning) or 'resign' (Michie's original rule). Any other empty box always resigns.
   capacity: 56, // a matchbox tray holds this many beads; a full box makes room for new beads
 };
 
@@ -175,13 +175,18 @@ export class Menace {
     return box.moves[box.moves.length - 1];
   }
 
+  // An empty box makes MENACE resign (Michie's rule). The one exception is box #1, the opening
+  // box: against a perfect player it can empty for good, and then MENACE would resign every game,
+  // so by default it is refilled instead. Every other empty box stays empty.
+  refills(box) { return box.stage === 0 && this.config.emptyBox === 'refill'; }
+
   // Decide a move. Returns a decision record describing everything that happened.
   decide(board, rng = Math.random) {
     const empties = emptySquares(board);
     if (empties.length === 1) return { forced: true, square: empties[0] };
     const { box, t } = this.lookup(board);
     if (this.total(box) === 0) {
-      if (this.config.emptyBox === 'refill') {
+      if (this.refills(box)) {
         for (const m of box.moves) box.beads[m] = this.config.initial[box.stage];
         const bead = this.draw(box, rng);
         return { box, t, bead, square: TRANSFORMS[t].inv[bead], refilled: true, before: box.beads.slice() };
@@ -343,7 +348,7 @@ export function reachableBoxes(menace) {
     if (out.has(box.id)) continue;
     out.add(box.id);
     let moves = box.moves.filter((m) => box.beads[m] > 0);
-    if (!moves.length) moves = menace.config.emptyBox === 'refill' ? box.moves : []; // resign: game over
+    if (!moves.length) moves = menace.refills(box) ? box.moves : []; // resign: game over
     for (const m of moves) {
       const b1 = b.slice(); b1[TRANSFORMS[t].inv[m]] = X;
       if (winner(b1) || isFull(b1)) continue;

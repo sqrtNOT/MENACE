@@ -32,6 +32,19 @@ assert.deepEqual(m2.boxes.map((b) => b.beads), m.boxes.map((b) => b.beads));
 const big = JSON.parse(m.serialize()); big.beads[0] = [10, 0, 59802]; big.config.maxBeads = 0;
 const m3 = new Menace(); m3.load(JSON.stringify(big));
 assert.equal(m3.total(m3.boxes[0]), 56); assert.ok(m3.boxes[0].beads[m3.boxes[0].moves[0]] >= 1);
+// an empty box #1 is refilled (by default); any other empty box makes MENACE resign
+{
+  const mm = new Menace(), b0 = mm.boxes[0];
+  b0.moves.forEach((x) => (b0.beads[x] = 0));
+  const d0 = mm.decide(b0.board.slice());
+  assert.ok(d0.refilled && !d0.resign && mm.total(b0) > 0, 'box #1 refills');
+  const later = mm.boxes.find((b) => b.stage === 2);
+  later.moves.forEach((x) => (later.beads[x] = 0));
+  const d1 = mm.decide(later.board.slice());
+  assert.ok(d1.resign && !d1.refilled && mm.total(later) === 0, 'other empty boxes resign and stay empty');
+  b0.moves.forEach((x) => (b0.beads[x] = 0)); mm.config.emptyBox = 'resign';
+  assert.ok(mm.decide(b0.board.slice()).resign, 'original rule: box #1 resigns too');
+}
 // reachability: a fresh MENACE can reach every box; settling box #1 on the centre cuts off the rest
 const fresh = new Menace();
 assert.equal(reachableBoxes(fresh).size, 304);
