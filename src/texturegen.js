@@ -5,16 +5,23 @@ import { PATTERNS, makeMarbleMaps } from './patterns.js';
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function rand(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
+// Wood grain that tiles seamlessly both ways: the table repeats it, and the bowls wrap it all the way
+// round. Each grain line is a wave with a whole number of cycles across the width, so it meets itself
+// at the left/right edges, and every line is drawn again one height up and down so lines crossing
+// the top or bottom edge continue on the other side.
 function woodCanvas(base, dark, seed = 1, w = 1024, h = 1024, ringScale = 1) {
   const c = canvas(w, h), ctx = c.getContext('2d'), r = rand(seed);
   ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
   for (let i = 0; i < 260; i++) {
-    const y0 = r() * h, amp = 4 + r() * 18 * ringScale, freq = 0.002 + r() * 0.006, ph = r() * 6;
+    const y0 = r() * h, amp = 4 + r() * 18 * ringScale, ph = r() * 6;
+    const cycles = Math.max(1, Math.round((0.002 + r() * 0.006) * w / Math.PI * 0.75)), k = (cycles * Math.PI * 2) / w;
     ctx.strokeStyle = dark; ctx.globalAlpha = 0.03 + r() * 0.12; ctx.lineWidth = 0.6 + r() * 2.6;
     ctx.beginPath();
-    for (let x = 0; x <= w; x += 8) {
-      const y = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3.1 + ph * 2) * amp * 0.25;
-      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    for (const dy of [-h, 0, h]) {
+      for (let x = -16; x <= w + 16; x += 8) { // overshoot the edges so line ends never show
+        const y = y0 + dy + Math.sin(x * k + ph) * amp + Math.sin(x * k * 3 + ph * 2) * amp * 0.25;
+        x === -16 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
     }
     ctx.stroke();
   }
