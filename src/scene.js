@@ -689,13 +689,26 @@ export class World {
 
   // ------------------------------------------------------------ bowls & spots
   buildBowls() {
+    // Grain for a bowl turned from one block: the texture's grain lines run round the bowl as rings,
+    // spaced by distance from the centre (plus height, so the walls and the foot's edge show them too).
+    // The lathe's own u (angle) is kept; v is replaced so every piece shares one set of rings.
+    const ringGrain = (geo, yOffset = 0, span = 5) => {
+      const pos = geo.attributes.position, uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const r = Math.hypot(pos.getX(i), pos.getZ(i)), y = pos.getY(i) + yOffset;
+        uv.setY(i, (r + y) / span);
+      }
+      return geo;
+    };
     const mat = new THREE.MeshStandardMaterial({ map: wood('bowl'), roughness: 0.4, side: THREE.DoubleSide });
     const bowl = (x, z, R) => {
       const pts = [];
       for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI / 2; pts.push(new THREE.Vector2(R * 0.55 + Math.sin(a) * R * 0.5, 2.4 - Math.cos(a) * 2.4 + 0.2)); }
       pts.unshift(new THREE.Vector2(0, 0.2)); pts.push(new THREE.Vector2(R * 1.08, 2.6));
-      const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), mat);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.6, R * 0.6, 0.25, 48), mat);
+      const m = new THREE.Mesh(ringGrain(new THREE.LatheGeometry(pts, 48)), mat);
+      // the foot, whose top is the floor the beads sit on; turned like the bowl so its grain lines up
+      const foot = [[0, -0.125], [R * 0.6, -0.125], [R * 0.6, 0.125], [0, 0.125]].map(([a, b]) => new THREE.Vector2(a, b));
+      const base = new THREE.Mesh(ringGrain(new THREE.LatheGeometry(foot, 48), 0.12), mat);
       const g = new THREE.Group(); g.position.set(x, 0, z);
       m.castShadow = m.receiveShadow = true; base.receiveShadow = true; base.position.y = 0.12;
       g.add(m, base); this.scene.add(g);
