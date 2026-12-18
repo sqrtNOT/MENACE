@@ -6,6 +6,12 @@
   <title>MENACE · the matchbox machine that learns</title>
   <meta name="description" content="An interactive replica of Donald Michie's 1961 MENACE: 304 matchboxes full of beads that learn to play tic-tac-toe." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='8' width='26' height='18' rx='2' fill='%23c9a46a'/%3E%3Crect x='3' y='8' width='26' height='6' rx='2' fill='%238a5a2b'/%3E%3Ccircle cx='16' cy='20' r='4' fill='%23f4c84a'/%3E%3C/svg%3E" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="sqrtNOT" />
+  <meta property="og:title" content="MENACE - the matchbox machine that learns" />
+  <meta property="og:description" content="An interactive replica of Donald Michie's 1961 MENACE: 304 matchboxes full of beads that learn to play tic-tac-toe." />
+  <meta property="og:url" content="https://sqrtnot.github.io/MENACE/" />
+  <meta name="twitter:card" content="summary" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
@@ -15,7 +21,7 @@
     <header class="topbar">
       <div class="brand">
         <span class="logo">MENACE</span>
-        <span class="sub">Matchbox Educable Noughts And Crosses Engine · Donald Michie, 1961</span>
+        <span class="sub">Matchbox Educable Noughts And Crosses Engine · Donald Michie, 1961 · <a href="https://sqrtnot.github.io/">by sqrtNOT</a></span>
       </div>
       <nav class="tabs" role="tablist" aria-label="Sections">
         <button role="tab" data-tab="play" aria-selected="true">Play</button>
@@ -48,6 +54,7 @@
     <dialog id="settings">
       <form method="dialog" class="settings-form">
         <h2>Settings</h2>
+        <p class="credit">Built by <a href="https://sqrtnot.github.io/">sqrtNOT</a> - <a href="https://sqrtnot.github.io/menace.html">about this project</a> - <a href="https://github.com/sqrtNOT/MENACE">source</a></p>
         <label class="row">Animation speed <output id="speed-out">1×</output>
           <input type="range" id="set-speed" min="0.5" max="6" step="0.5" value="1" />
         </label>
