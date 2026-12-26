@@ -14,8 +14,9 @@ const PREFS = 'menace-prefs-v1';
 
 // ------------------------------------------------------------------ state
 const menace = new Menace();
-try { const s = localStorage.getItem(STORE); if (s) menace.load(s); } catch { /* fresh machine */ }
-const prefs = { speed: 1.5, follow: true };
+// A save that can't be read is set aside under another key rather than overwritten by the next game.
+try { const s = localStorage.getItem(STORE); if (s) try { menace.load(s); } catch (e) { console.warn('MENACE: unreadable save kept as ' + STORE + '-unreadable', e); localStorage.setItem(STORE + '-unreadable', s); } } catch { /* storage unavailable: fresh machine */ }
+const prefs = { speed: 1.5, follow: true, odds: true };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS) || '{}')); } catch { /* defaults */ }
 const save = () => { try { localStorage.setItem(STORE, menace.serialize()); localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* storage unavailable */ } };
 
@@ -24,6 +25,7 @@ const state = {
   trainOpp: 'random', watching: false, training: false,
   inspecting: null, inspectBusy: false, selectedBox: null,
   boxFilter: 'all', boxSort: 'id', lastDecision: null, lastResult: null,
+  odds: null, pick: -1, // MENACE's chances per real square while it decides, and the square it drew
 };
 let world;
 let humanResolve = null;
@@ -78,7 +80,7 @@ async function boot() {
   world.resize(); // the panel now has its contents, so the free area can be measured
   setupPointer();
   if (import.meta.env.DEV) window.__menace = { world, anim, state, menace, run: async (sec, fps = 30) => { for (let i = 0; i < sec * fps; i++) { world.tick(1 / fps); for (let k = 0; k < 20; k++) await null; } } };
-  world.onFrame.push(updateFloaters, updateRing);
+  world.onFrame.push(updateFloaters, updateRing, updateOdds);
   world.camera.position.set(0, 95, 150);
   try {
     await Promise.all([texturesReady, world.renderer.compileAsync(world.scene, world.camera)]);
@@ -113,6 +115,7 @@ function buildExtras() {
   ring = new THREE.Mesh(new THREE.TorusGeometry(MARBLE_R * 1.45, 0.05, 10, 40), new THREE.MeshBasicMaterial({ color: '#ffd36b', toneMapped: false }));
   ring.rotation.x = Math.PI / 2; ring.visible = false; ring.target = null;
   world.scene.add(ring);
+  oddsEls = state.board.map(() => { const el = document.createElement('div'); el.className = 'odds-tag'; el.hidden = true; $('#odds').appendChild(el); return el; });
 }
 function updateRing() {
   if (!ring.target) { ring.visible = false; return; }
@@ -146,6 +149,121 @@ function updateFloaters(dt) {
     f.el.style.opacity = k < 0.15 ? k / 0.15 : k > 0.75 ? Math.max(0, (1 - k) / 0.25) : 1;
     if (k >= 1 || p.behind) { f.el.remove(); floaters.splice(i, 1); }
   }
+}
+
+// ------------------------------------------------------------------ the panel board (keyboard play)
+// A 3x3 grid of buttons that mirrors the table. On your turn:
+//  - the number keys play a square, laid out like a keypad: 7 8 9 on top, 1 2 3 at the bottom;
+//  - the arrow keys move a highlight over the board (on the table too) and Space or Enter plays it;
+//  - clicking a square here or on the table plays it.
+// The keys work wherever focus is, except in form fields and the settings dialog. While MENACE
+// decides, each square shows its chance of playing there.
+const pct = (p) => (p > 0 && p < 0.01 ? '<1%' : Math.round(p * 100) + '%');
+const PIECE_SVG = {
+  1: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 4.5l11 11M15.5 4.5l-11 11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  2: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>',
+};
+// keypad digit <-> square (squares count from the top-left, row by row)
+const KEY_OF = [7, 8, 9, 4, 5, 6, 1, 2, 3];
+const SQ_OF_KEY = (k) => KEY_OF.indexOf(k);
+let keyboardUser = false;
+let cursor = 4, cursorOn = false; // the arrow-key highlight
+let mouseSq = -1; // the square under the mouse, on the table or the panel board
+const myTurn = () => state.phase === 'human' && !!humanResolve;
+const canPlay = (sq) => myTurn() && state.board[sq] === 0;
+function playSquare(sq) {
+  if (canPlay(sq)) { cursorOn = false; humanResolve(sq); return true; }
+  if (myTurn()) setStatus(`Square ${KEY_OF[sq]} is taken. Pick an empty one.`);
+  return false;
+}
+// the table shows the square under the mouse, else the arrow-key highlight
+function showHover() {
+  if (mouseSq >= 0 && canPlay(mouseSq)) world.setHover(mouseSq);
+  else if (cursorOn && myTurn()) world.setHover(cursor, true);
+  else world.setHover(-1);
+}
+function moveCursor(key) {
+  const r = Math.floor(cursor / 3), c = cursor % 3;
+  if (cursorOn) cursor = { ArrowLeft: r * 3 + ((c + 2) % 3), ArrowRight: r * 3 + ((c + 1) % 3), ArrowUp: ((r + 2) % 3) * 3 + c, ArrowDown: ((r + 1) % 3) * 3 + c }[key];
+  cursorOn = true; // the first press just shows where the highlight is
+  renderPad(); showHover();
+  const pad = $('#pad');
+  if (pad.contains(document.activeElement)) pad.children[cursor].focus({ preventScroll: true });
+}
+function buildPad() {
+  const pad = $('#pad');
+  pad.innerHTML = state.board.map((_, sq) => `<button type="button" class="sq" data-sq="${sq}"><kbd aria-hidden="true">${KEY_OF[sq]}</kbd><span class="mark"></span></button>`).join('');
+  pad.addEventListener('click', (e) => { const b = e.target.closest('[data-sq]'); if (b) playSquare(+b.dataset.sq); });
+  pad.addEventListener('focusin', (e) => { const b = e.target.closest('[data-sq]'); if (!b) return; cursor = +b.dataset.sq; cursorOn = true; renderPad(); showHover(); });
+  pad.addEventListener('pointerover', (e) => { const b = e.target.closest('[data-sq]'); mouseSq = b ? +b.dataset.sq : -1; showHover(); });
+  pad.addEventListener('pointerleave', () => { mouseSq = -1; showHover(); });
+  window.addEventListener('pointerdown', () => (keyboardUser = false), true);
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    keyboardUser = true;
+    if (e.defaultPrevented || e.target.closest?.('input, select, textarea') || $('#settings').open) return;
+    if (e.key === 'Escape' && state.inspecting) { putBackByUser(); return; }
+    if (!myTurn()) return;
+    const inPad = !!e.target.closest?.('#pad');
+    if (/^[1-9]$/.test(e.key)) { e.preventDefault(); playSquare(SQ_OF_KEY(+e.key)); }
+    else if (e.key.startsWith('Arrow')) { e.preventDefault(); moveCursor(e.key); }
+    // Space or Enter plays the highlight; on a panel square the button's own click does that
+    // (Enter is left alone on other buttons and links, so it still presses them)
+    else if (cursorOn && !inPad && (e.key === ' ' || (e.key === 'Enter' && !e.target.closest?.('button, a, summary')))) { e.preventDefault(); playSquare(cursor); }
+  });
+}
+function renderPad() {
+  const pad = $('#pad');
+  if (!pad?.childElementCount) return;
+  const mine = myTurn();
+  const odds = prefs.odds ? state.odds : null;
+  pad.classList.toggle('live', mine);
+  [...pad.children].forEach((b, sq) => {
+    const v = state.board[sq], p = odds?.[sq], playable = mine && v === 0;
+    b.className = `sq${v === 1 ? ' x' : v === 2 ? ' o' : ''}${playable ? ' can' : ''}${p != null ? ' odds' : ''}${state.pick === sq ? ' pick' : ''}${mine && cursorOn && cursor === sq ? ' cursor' : ''}`;
+    b.setAttribute('aria-disabled', String(!playable));
+    b.style.setProperty('--p', p ?? 0);
+    b.querySelector('.mark').innerHTML = v ? PIECE_SVG[v] : p != null ? pct(p) : '';
+    const what = v === 1 ? 'X' : v === 2 ? 'O' : p != null ? `empty, MENACE's chance ${pct(p)}` : 'empty';
+    b.setAttribute('aria-label', `${KEY_OF[sq]}, ${SQUARE_NAMES[sq]}: ${what}`);
+    b.tabIndex = sq === cursor ? 0 : -1;
+  });
+}
+// your turn: the highlight moves to an empty square, and shows straight away for keyboard users
+function startTurn() {
+  if (state.board[cursor] !== 0) cursor = state.board[4] === 0 ? 4 : Math.max(0, state.board.indexOf(0));
+  cursorOn = keyboardUser;
+  renderPad(); showHover();
+}
+
+// MENACE's chance of playing each real square, from the beads in the box it opened. The squares
+// it can't play (taken, or the mirror image of a move it already has a bead for) get none.
+let oddsEls = [];
+function showOdds(d) {
+  state.pick = -1;
+  if (!d) state.odds = null;
+  else {
+    const tot = d.before.reduce((a, b) => a + b, 0);
+    state.odds = new Array(9).fill(null);
+    for (const m of d.box.moves) state.odds[TRANSFORMS[d.t].inv[m]] = tot ? d.before[m] / tot : 0;
+  }
+  renderPad();
+}
+// labels on the table, just below each square's bead picture
+function updateOdds() {
+  const odds = prefs.odds ? state.odds : null;
+  oddsEls.forEach((el, sq) => {
+    const p = odds?.[sq];
+    if (p == null) { el.hidden = true; return; }
+    const pos = world.squarePos(sq); pos.z += 2.25;
+    const s = world.project(pos);
+    el.hidden = s.behind;
+    el.style.left = s.x + 'px'; el.style.top = s.y + 'px';
+    const t = pct(p);
+    if (el.textContent !== t) el.textContent = t;
+    el.classList.toggle('pick', state.pick === sq);
+    el.classList.toggle('zero', p === 0);
+  });
 }
 
 // ------------------------------------------------------------------ physical helpers
@@ -236,6 +354,7 @@ async function menaceMove(k) {
     setStatus('MENACE plays the last square', true);
     await world.go('play', null, 0.8);
     state.board[d.square] = 1;
+    renderPad();
     rec.board = state.board.slice();
     await world.placePiece(d.square, 1);
     return rec;
@@ -258,6 +377,7 @@ async function menaceMove(k) {
   await boxFromSlot(model, box.id, dest);
   await camToBox;
   caption('2 · Open', d.refilled ? `Box #${box.id + 1} had run out of beads, so it has been refilled with fresh ones.` : `Each bead's pattern names one square of the drawing on the box lid.${!d.resign && totalOf(box) > VISIBLE_CAP ? ` (${totalOf(box)} beads: the tray shows a ${VISIBLE_CAP}-bead sample in the same proportions.)` : ''}`);
+  if (!d.resign) showOdds(d);
   await Promise.all([model.open(0.6), d.resign ? null : world.showDecals(beadMap(box, d.t))]);
   if (d.resign) {
     caption('Empty!', `Box #${box.id + 1} is empty: every move from here has lost before. Following Michie's rule, MENACE <b>resigns</b>.`);
@@ -276,7 +396,8 @@ async function menaceMove(k) {
   const up = chosen.pos.clone(); up.y += 3.2;
   await flyMarble(chosen, up, { peak: 0, dur: 0.45, spin: 4 });
   state.lastDecision.chosen = true;
-  renderDecision();
+  state.pick = d.square;
+  renderDecision(); renderPad();
   const T = TRANSFORMS[d.t];
   const turned = d.t === 0 ? '' : ` The board is ${T.label} the drawing, so that square is the <b>${SQUARE_NAMES[d.square]}</b> one here.`;
   caption('4 · Play', `${swatchImg(d.bead, 18)} <b>${pname(d.bead)}</b> bead = the <b>${SQUARE_NAMES[d.bead]}</b> square of the drawing.${turned}`);
@@ -290,6 +411,7 @@ async function menaceMove(k) {
   const toDish = flyMarble(chosen, dish, { peak: 4, dur: 0.85 });
   await anim.wait(0.12);
   state.board[d.square] = 1;
+  showOdds(null);
   await world.placePiece(d.square, 1);
   await Promise.all([toDish, camBoard]);
   caption('5 · Wait', `The drawn bead waits in the dish beside its box until the game is over.`);
@@ -299,14 +421,14 @@ async function menaceMove(k) {
 
 // ------------------------------------------------------------------ game loop
 async function playGame(opp) {
-  if (state.phase !== 'idle') return;
+  if (state.phase !== 'idle' || state.training || state.resetting) return;
   state.phase = 'menace'; updateButtons();
   await waitInspect();
   const gid = ++state.gameId;
   state.board = new Array(9).fill(0);
   state.records = [];
   state.lastResult = null;
-  renderTimeline();
+  renderTimeline(); renderPad();
   await putBackInspect();
   await world.clearPieces();
   let result = null, slot = 0;
@@ -325,6 +447,7 @@ async function playGame(opp) {
         // listen for the click (or Abandon) straight away, even while the camera is still moving
         const pick = new Promise((r) => (humanResolve = r));
         promptHuman();
+        startTurn();
         world.go('play', null, 1.0);
         sq = await pick;
         humanResolve = null;
@@ -338,6 +461,7 @@ async function playGame(opp) {
         sq = OPPONENTS[opp].move(state.board);
       }
       state.board[sq] = 2;
+      renderPad();
       await world.placePiece(sq, 2);
       renderTimeline();
     }
@@ -349,8 +473,8 @@ async function playGame(opp) {
 }
 
 function promptHuman() {
-  setStatus('Your turn: you are O. Click a square on the board.');
-  caption('Your move', 'You are <b>O</b>. Click any empty square on the board.');
+  setStatus('Your turn: you are O.');
+  caption('Your move', 'You are <b>O</b>. Click an empty square, press its number (laid out like a keypad), or move with the arrow keys and press <b>Space</b>.');
 }
 
 async function abandon() {
@@ -390,6 +514,7 @@ async function endGame(result) {
   caption('Put away', 'The boxes go back into the cabinet, a little wiser than before.');
   const camCab = used.length ? world.go('cabinet', null, 1.4) : null;
   await Promise.all(used.map((rec, i) => anim.wait(i * 0.25).then(() => boxToSlot(rec.model, rec.d.box.id))));
+  for (const rec of used) rec.model = null; // back in the cabinet, free to inspect
   await camCab;
   save();
   renderTrainChart();
@@ -397,9 +522,38 @@ async function endGame(result) {
   state.phase = 'idle'; updateButtons();
   setStatus(`${words[result]} Press New game to play again.`);
   const still = amount > 0 && changes.length > 0 && changes.every((c) => c.delta === 0 && !c.evicted?.length);
-  const lesson = still ? 'Every box it used was already full of the bead it drew, so nothing changed.' : result === 'L' ? 'Losing moves just became rarer.' : result === 'W' ? 'Winning moves just became more likely.' : 'Drawing moves got a small boost.';
+  const lesson = still ? 'Every box it used was already full of the bead it drew, so nothing changed.' : amount === 0 ? 'No beads were added or taken away, so nothing changed.' : result === 'L' ? 'Losing moves just became rarer.' : result === 'W' ? 'Winning moves just became more likely.' : amount > 0 ? 'Drawing moves got a small boost.' : 'Drawing moves just became rarer.';
   caption(result === 'W' ? 'MENACE won' : result === 'D' ? 'Draw' : 'MENACE lost', `Game ${menace.history.length} done. ${lesson}`);
   if (!state.watching) await world.go('play', null, 1.2);
+}
+
+// A loss: the box stays shut. The bead MENACE drew is already out in the dish beside it, so it goes
+// straight from the dish into the confiscated bowl. Only a harsher penalty than -1 (Settings) also
+// takes beads of that move out of the box, which then has to open.
+async function confiscate(rec) {
+  const { model, marble, change } = rec, p = change.bead;
+  const bin = () => world.discardBowl.localToWorld(V((Math.random() - 0.5) * 2, 4, (Math.random() - 0.5) * 2));
+  floater(marble.pos.clone().add(V(0, 1.2, 0)), `${change.delta} ${swatchImg(p, 18)}`, 'down', 2.2);
+  await anim.wait(0.35);
+  const to = bin();
+  await flyMarble(marble, to, { peak: 6, dur: 0.95 });
+  dropInto(world.discard, marble, to);
+  const more = -change.delta - 1;
+  if (more > 0) {
+    await model.open(0.5);
+    for (let i = 0; i < more; i++) {
+      const extra = model.container.items.find((m) => m.pattern === p);
+      if (!extra) break;
+      world.marbles.detach(extra);
+      const b2 = bin();
+      await flyMarble(extra, b2, { peak: 6, dur: 0.8 });
+      dropInto(world.discard, extra, b2);
+    }
+  }
+  trimDiscard();
+  model.updateEnd(totalOf(change.box));
+  await anim.wait(0.4);
+  if (more > 0) await model.close(0.45);
 }
 
 // keep the confiscated bowl from overflowing
@@ -408,50 +562,34 @@ function trimDiscard() { while (world.discard.items.length > 60) world.marbles.d
 async function reinforce(rec) {
   const { model, marble, change } = rec;
   if (!change || !marble) { await model.close(0.3); return; }
-  await model.open(0.5);
   const delta = change.delta, p = change.bead;
+  if (delta < 0) { await confiscate(rec); return; }
+  await model.open(0.5);
   const top = trayDrop(model);
-  if (delta >= 0) {
-    floater(top, `${delta > 0 ? '+' + delta : '±0'} ${swatchImg(p, 18)}`, delta > 0 ? 'up' : 'neutral', 2.2);
-    await flyMarble(marble, top, { peak: 3, dur: 0.6 });
-    dropInto(model.container, marble, top);
-    // the box is full: make room by taking out beads of other moves first
-    if (change.evicted?.length) {
-      const n = change.evicted.reduce((a, e) => a + e.n, 0);
-      floater(top.clone().add(V(0, 1.4, 0)), `Full: ${n} out`, 'down', 2.2);
-      for (const ev of change.evicted) for (let i = 0; i < ev.n; i++) {
-        const out = model.container.items.find((m) => m.pattern === ev.bead && m !== marble);
-        if (!out) break;
-        world.marbles.detach(out);
-        const bin = world.discardBowl.localToWorld(V((Math.random() - 0.5) * 2, 4, (Math.random() - 0.5) * 2));
-        await anim.wait(0.1);
-        flyMarble(out, bin, { peak: 6, dur: 0.9 }).then(() => { dropInto(world.discard, out, bin); trimDiscard(); });
-      }
-      await anim.wait(0.5);
+  floater(top, `${delta > 0 ? '+' + delta : '±0'} ${swatchImg(p, 18)}`, delta > 0 ? 'up' : 'neutral', 2.2);
+  await flyMarble(marble, top, { peak: 3, dur: 0.6 });
+  dropInto(model.container, marble, top);
+  // the box is full: make room by taking out beads of other moves first
+  if (change.evicted?.length) {
+    const n = change.evicted.reduce((a, e) => a + e.n, 0);
+    floater(top.clone().add(V(0, 1.4, 0)), `Full: ${n} out`, 'down', 2.2);
+    for (const ev of change.evicted) for (let i = 0; i < ev.n; i++) {
+      const out = model.container.items.find((m) => m.pattern === ev.bead && m !== marble);
+      if (!out) break;
+      world.marbles.detach(out);
+      const bin = world.discardBowl.localToWorld(V((Math.random() - 0.5) * 2, 4, (Math.random() - 0.5) * 2));
+      await anim.wait(0.1);
+      flyMarble(out, bin, { peak: 6, dur: 0.9 }).then(() => { dropInto(world.discard, out, bin); trimDiscard(); });
     }
-    for (let i = 0; i < delta; i++) {
-      const e = world.takeFromSupply(p);
-      const to = trayDrop(model, 1.2);
-      await anim.wait(0.12);
-      flyMarble(e, to, { peak: 7, dur: 0.85 }).then(() => dropInto(model.container, e, to));
-    }
-    await anim.wait(0.9);
-  } else {
-    floater(top, `${delta} ${swatchImg(p, 18)}`, 'down', 2.2);
-    const bin = world.discardBowl.localToWorld(V((Math.random() - 0.5) * 2, 4, (Math.random() - 0.5) * 2));
-    await flyMarble(marble, bin, { peak: 6, dur: 0.95 });
-    dropInto(world.discard, marble, bin);
-    for (let i = 1; i < -delta; i++) {
-      const extra = model.container.items.find((m) => m.pattern === p);
-      if (!extra) break;
-      world.marbles.detach(extra);
-      const b2 = world.discardBowl.localToWorld(V(0, 4, 0));
-      await flyMarble(extra, b2, { peak: 6, dur: 0.8 });
-      dropInto(world.discard, extra, b2);
-    }
-    trimDiscard();
-    await anim.wait(0.6);
+    await anim.wait(0.5);
   }
+  for (let i = 0; i < delta; i++) {
+    const e = world.takeFromSupply(p);
+    const to = trayDrop(model, 1.2);
+    await anim.wait(0.12);
+    flyMarble(e, to, { peak: 7, dur: 0.85 }).then(() => dropInto(model.container, e, to));
+  }
+  await anim.wait(0.9);
   model.updateEnd(totalOf(change.box));
   await model.close(0.45);
 }
@@ -543,6 +681,7 @@ async function fastTrain(n) {
     const game = playTraced(menace, opp);
     tally[game.result]++;
     T.done++;
+    save();
     await replayGame(game, real);
     progress(); renderScore();
     if (T.done % 5 === 0 || T.done === n) renderTrainChart();
@@ -584,20 +723,20 @@ async function replayGame(game, real) {
   floater(V(BOARD.x, BOARD.top + 3, BOARD.z), `${RESULT_WORD[game.result]} ${amt > 0 ? '+' + amt : amt < 0 ? '−' + -amt : '±0'}`, amt > 0 ? 'up' : amt < 0 ? 'down' : 'neutral', real(0.55));
   await anim.wait(real(Math.max(0.12, GAME_SECONDS - gap * plies.length)));
 }
-// Put every box back to its starting beads. A light sweeps across the cabinet, column by column,
-// redrawing each label as it passes. everything = also forget the game record.
-async function resetBoxes(everything) {
-  if (state.phase !== 'idle' || state.training || state.resetting) return;
+// Change every box at once (a reset, or loading a save file). A light sweeps across the cabinet,
+// column by column, redrawing each label as it passes.
+async function sweepCabinet(change, step, during, after) {
+  if (state.phase !== 'idle' || state.training || state.resetting) return false;
   state.resetting = true; updateButtons();
   await waitInspect();
   await putBackInspect();
-  if (everything) menace.reset(); else menace.resetBoxes();
+  change();
   supportChanged();
   world.unreachable = unreachableSet();
   save(); renderScore(); renderTrainChart();
   state.lastDecision = null; renderDecision();
   world.setDimmed(null); world.clearLit();
-  caption('Reset', everything ? 'MENACE has forgotten everything: every box is going back to its starting beads.' : 'Every box is going back to its starting beads. The game record is kept, so you can watch MENACE learn again.');
+  caption(step, during);
   await world.go('cabinet', null, 0.9, true);
   const cols = new Map();
   for (const b of menace.boxes) { const x = Math.round(world.slotPos(b.id).x * 10); if (!cols.has(x)) cols.set(x, []); cols.get(x).push(b.id); }
@@ -608,7 +747,63 @@ async function resetBoxes(everything) {
   }
   state.resetting = false; updateButtons();
   renderBoxes(); applyCabinetView(state.tab === 'boxes');
-  caption('Reset', everything ? 'MENACE has forgotten everything. Every box holds its starting beads again.' : 'Every box holds its starting beads again: 4, 3, 2 or 1 per move, depending on the move.');
+  caption(step, after);
+  return true;
+}
+// Put every box back to its starting beads. everything = also forget the game record.
+function resetBoxes(everything) {
+  return sweepCabinet(() => (everything ? menace.reset() : menace.resetBoxes()), 'Reset',
+    everything ? 'MENACE has forgotten everything: every box is going back to its starting beads.' : 'Every box is going back to its starting beads. The game record is kept, so you can watch MENACE learn again.',
+    everything ? 'MENACE has forgotten everything. Every box holds its starting beads again.' : 'Every box holds its starting beads again: 4, 3, 2 or 1 per move, depending on the move.');
+}
+
+// ------------------------------------------------------------------ save files
+// MENACE saves itself in this browser after every game. Settings can also download it as a file
+// and load one back: the file is checked first, and loading asks for a second click because it
+// replaces the machine that is here.
+let pendingImport = null;
+function clearImport() {
+  pendingImport = null;
+  const ib = $('#btn-import');
+  if (ib) { ib.textContent = 'Load from a file…'; ib.classList.remove('danger'); }
+  const note = $('#io-note'); if (note) note.textContent = '';
+}
+function setupSaveFile() {
+  const note = $('#io-note'), ib = $('#btn-import'), file = $('#file-import');
+  $('#btn-export').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([menace.serialize()], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `menace-${menace.history.length}-game${menace.history.length === 1 ? '' : 's'}.json` });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    clearImport();
+    note.textContent = `Downloaded MENACE after ${plural(menace.history.length, 'game')}.`;
+  });
+  ib.addEventListener('click', async () => {
+    if (!pendingImport) { file.value = ''; file.click(); return; }
+    if (state.phase !== 'idle' || state.training || state.resetting) { note.textContent = 'Finish the current game first.'; return; }
+    const { text, games } = pendingImport;
+    $('#settings').close();
+    await sweepCabinet(() => menace.load(text), 'Loaded',
+      'Loading the saved MENACE: every box is getting the beads from the file.',
+      `Loaded a MENACE that has played ${plural(games, 'game')}. Every box now holds the beads from the file.`);
+    renderLearnRewards();
+  });
+  file.addEventListener('change', async () => {
+    const f = file.files[0];
+    if (!f) return;
+    clearImport();
+    try {
+      if (f.size > 2e6) throw new Error('too large');
+      const text = await f.text();
+      const probe = new Menace();
+      probe.load(text); // throws on anything that isn't a sound save
+      pendingImport = { text, games: probe.history.length };
+      ib.textContent = 'Click again to replace this MENACE'; ib.classList.add('danger');
+      note.textContent = `${f.name} holds a MENACE that has played ${plural(probe.history.length, 'game')}. Loading it replaces this one (${plural(menace.history.length, 'game')}); download this one first to keep it.`;
+    } catch {
+      note.textContent = `${f.name} isn't a MENACE save file, so nothing was loaded.`;
+    }
+  });
 }
 
 async function watch(continuous) {
@@ -674,7 +869,7 @@ function setupPointer() {
       pending = null;
       const h = hit(ev);
       const canPlay = h.sq >= 0 && state.phase === 'human' && state.board[h.sq] === 0;
-      world.setHover(canPlay ? h.sq : -1);
+      mouseSq = canPlay ? h.sq : -1; showHover();
       const tip = $('#tooltip');
       if (h.marble) {
         const p = PATTERNS[h.marble.pattern];
@@ -714,7 +909,7 @@ function setupPointer() {
       el.classList.toggle('pointer', canPlay || h.box >= 0);
     });
   });
-  el.addEventListener('pointerleave', () => { $('#tooltip').hidden = true; world.setHover(-1); });
+  el.addEventListener('pointerleave', () => { $('#tooltip').hidden = true; mouseSq = -1; showHover(); });
 }
 
 // ------------------------------------------------------------------ UI
@@ -737,6 +932,10 @@ function buildUI() {
     <p class="lede">MENACE always moves first as <strong>X</strong>; you are <strong>O</strong>. Watch it pull a matchbox, draw a bead at random and play that square. When the game ends, it learns.</p>
     <div class="status" id="status"><span class="dot"></span><span id="status-text">Press New game to begin.</span></div>
     <div class="btn-row"><button class="btn primary" id="btn-new">New game</button><button class="btn" id="btn-quit">Abandon game</button></div>
+    <div class="pad-row">
+      <div class="pad" id="pad" role="group" aria-label="Board"></div>
+      <p class="hint">On your turn, click a square, press its number (laid out like a keypad), or move with the arrow keys and press <kbd>Space</kbd>.<br>While MENACE decides, each square shows its chance of playing there.</p>
+    </div>
     <h3>MENACE's record</h3>
     <div class="score" id="score"></div>
     <h3>MENACE's last decision</h3>
@@ -748,6 +947,7 @@ function buildUI() {
     playGame('human');
   });
   $('#btn-quit').addEventListener('click', () => { if (state.phase === 'human' && humanResolve) humanResolve(-1); });
+  buildPad();
 
   // train
   $('[data-panel="train"]').innerHTML = `
@@ -818,6 +1018,7 @@ function buildUI() {
   $('#btn-settings').addEventListener('click', () => { syncSettings(); dlg.showModal(); });
   $('#set-speed').addEventListener('input', (e) => { prefs.speed = anim.speed = +e.target.value; $('#speed-out').textContent = prefs.speed + '×'; save(); });
   $('#set-follow').addEventListener('change', (e) => { prefs.follow = world.followCamera = e.target.checked; save(); });
+  $('#set-odds').addEventListener('change', (e) => { prefs.odds = e.target.checked; save(); renderPad(); });
   $('#set-empty').addEventListener('change', (e) => { menace.config.emptyBox = e.target.value; save(); refreshReach(true); });
   for (const k of ['win', 'draw', 'loss']) $('#set-' + k).addEventListener('change', (e) => {
     const el = e.target, v = Math.min(+el.max, Math.max(+el.min, Math.round(+el.value) || 0));
@@ -831,12 +1032,14 @@ function buildUI() {
     dlg.close();
     resetBoxes(true);
   });
-  dlg.addEventListener('close', () => { armed = false; $('#btn-reset').textContent = 'Reset MENACE (forget everything)'; });
+  dlg.addEventListener('close', () => { armed = false; $('#btn-reset').textContent = 'Reset MENACE (forget everything)'; clearImport(); });
+  setupSaveFile();
   renderScore(); renderTimeline(); updateButtons(); renderLearnRewards();
 }
 function syncSettings() {
   $('#set-speed').value = prefs.speed; $('#speed-out').textContent = prefs.speed + '×';
   $('#set-follow').checked = prefs.follow;
+  $('#set-odds').checked = prefs.odds;
   $('#set-empty').value = menace.config.emptyBox;
   $('#set-win').value = menace.config.reward.win; $('#set-draw').value = menace.config.reward.draw; $('#set-loss').value = menace.config.reward.loss;
 }
@@ -854,6 +1057,7 @@ function updateButtons() {
   const w = $('#btn-watch');
   if (w) { w.textContent = state.watching ? 'Stop after this game' : state.watchStopping ? 'Stopping after this game…' : 'Watch non-stop'; w.disabled = !state.watching && !idle; w.classList.toggle('primary', state.watching); }
   const st = $('#status'); if (st) st.classList.toggle('thinking', state.phase === 'menace' || state.phase === 'learning');
+  renderPad();
 }
 function setStatus(text, thinking) { const t = $('#status-text'); if (t) t.textContent = text; $('#status')?.classList.toggle('thinking', !!thinking); }
 
@@ -1051,16 +1255,17 @@ function renderBoxKey() {
   if (!el) return;
   const b0 = menace.boxes[13] || menace.boxes[0];
   const fake = (beads) => ({ ...b0, beads });
+  const normal = new Array(9).fill(0); b0.moves.forEach((m) => (normal[m] = 2));
   const one = new Array(9).fill(0); one[b0.moves[0]] = 7;
   const full = new Array(9).fill(0); b0.moves.forEach((m, i) => (full[m] = [30, 13, 6, 3, 2, 1, 1, 0][i] ?? 0));
   const oneFull = new Array(9).fill(0); oneFull[b0.moves[0]] = FULL_AT;
   const ex = [
-    ['normal', b0.beads.slice(), 'Ordinary box: drawing, number and bead count.'],
+    ['normal', normal, 'Ordinary box: drawing, number and bead count.'],
     ['empty', new Array(9).fill(0), 'Empty: dark and hatched, with a greyed sleeve.'],
     ['single', one, 'One pattern left: MENACE has settled on that move, shown large.'],
     ['full', full, `Full (${FULL_AT} beads): heavy black border.`],
     ['both', oneFull, 'Settled and full: both at once.'],
-    ['unreachable', b0.beads.slice(), 'Unreachable: washed out with a dashed outline. Earlier boxes never play into this position any more.', true],
+    ['unreachable', normal, 'Unreachable: washed out with a dashed outline. Earlier boxes never play into this position any more.', true],
   ];
   el.innerHTML = ex.map(([, beads, text, unreachable]) => {
     const c = document.createElement('canvas'); c.width = 360; c.height = 200;

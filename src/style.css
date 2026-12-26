@@ -192,6 +192,29 @@ details.table-view th:first-child, details.table-view td:first-child { text-alig
 .floater.down { color: #ffb08a; }
 .floater.neutral { color: var(--text); font-weight: 600; font-size: 13px; }
 
+/* MENACE's chances, on the table */
+#odds { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.odds-tag { position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: 12.5px; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 999px; background: rgba(15, 12, 9, 0.82); border: 1px solid var(--line-strong); color: var(--text); white-space: nowrap; transition: box-shadow 0.2s, border-color 0.2s; }
+.odds-tag.zero { color: var(--muted); }
+.odds-tag.pick { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 211, 107, 0.25); }
+
+/* the panel board */
+.pad-row { display: flex; gap: 14px; align-items: center; margin: 4px 0 6px; }
+.pad-row .hint { margin: 0; flex: 1; line-height: 1.45; }
+.pad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; flex: none; }
+.pad .sq { position: relative; display: grid; place-items: center; padding: 0; border-radius: 8px; border: 1px solid var(--line); color: var(--text); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: linear-gradient(rgba(255, 211, 107, calc(var(--p, 0) * 0.6)), rgba(255, 211, 107, calc(var(--p, 0) * 0.6))), rgba(0, 0, 0, 0.28); cursor: default; }
+.pad .sq svg { width: 22px; height: 22px; }
+.pad .sq.o svg { color: #7fb6e0; }
+.pad .sq kbd { position: absolute; top: 2px; left: 4px; font: 600 9px/1 var(--sans, inherit); color: var(--muted); }
+.pad .sq.odds { color: var(--text); }
+.pad .sq.pick { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pad.live .sq.can { cursor: pointer; border-color: var(--line-strong); }
+.pad.live .sq.can:hover { background-color: rgba(255, 211, 107, 0.14); }
+.pad .sq:focus-visible, .pad .sq.cursor { outline: 2px solid var(--accent); outline-offset: 2px; }
+kbd { font-family: inherit; font-size: 0.92em; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: 4px; background: rgba(255, 255, 255, 0.05); }
+.pad .sq kbd { border: 0; padding: 0; background: none; }
+
 /* settings dialog */
 dialog#settings { border: 1px solid var(--line-strong); background: var(--panel-solid); color: var(--text); border-radius: 16px; padding: 0; width: min(460px, calc(100vw - 32px)); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); }
 dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
@@ -206,6 +229,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
 .settings-form select, .settings-form input[type='number'] { background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 9px; }
 .settings-form input[type='range'] { accent-color: var(--accent); }
 .settings-form output { color: var(--accent); margin-left: 6px; }
+.settings-form .row.files { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+#io-note:empty { display: none; }
 .hint { font-size: 12px; color: var(--muted); margin: -2px 0 4px; }
 
 #loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; background: var(--bg); z-index: 50; transition: opacity 0.6s; color: var(--text-2); font-family: var(--serif); font-size: 17px; }

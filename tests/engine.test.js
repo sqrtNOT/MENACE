@@ -53,4 +53,29 @@ const centreOnly = reachableBoxes(fresh);
 assert.ok(centreOnly.size < 304 && centreOnly.has(0));
 assert.ok(fresh.boxes.filter((b) => b.stage === 1 && centreOnly.has(b.id)).every((b) => b.board[4] === 1), 'only centre-opening move-3 boxes stay reachable');
 console.log('reachable after centre-only opening:', centreOnly.size);
+
+// loading a save file: a bad file is refused and leaves the machine exactly as it was
+{
+  const good = JSON.parse(m.serialize());
+  const target = new Menace(); target.load(m.serialize());
+  const snapshot = target.serialize();
+  const broken = [
+    'not json', '{}', '{"v":2}',
+    JSON.stringify({ ...good, beads: good.beads.slice(1) }),
+    JSON.stringify({ ...good, beads: good.beads.map((r, i) => (i === 100 ? [1, -2] : r)) }),
+    JSON.stringify({ ...good, beads: good.beads.map((r, i) => (i === 7 ? 'lots' : r)) }),
+    JSON.stringify({ ...good, history: 'WDX' }),
+    JSON.stringify({ ...good, used: 'many' }),
+  ];
+  for (const text of broken) {
+    assert.throws(() => target.load(text), `refuses ${text.slice(0, 40)}`);
+    assert.equal(target.serialize(), snapshot, 'a refused file changes nothing');
+  }
+  // nonsense settings are ignored, sensible ones are kept
+  const odd = new Menace();
+  odd.load(JSON.stringify({ ...good, config: { reward: { win: 99, draw: 2, loss: 'x' }, emptyBox: 'explode', capacity: -1 } }));
+  assert.deepEqual(odd.config.reward, { win: 3, draw: 2, loss: -1 });
+  assert.equal(odd.config.emptyBox, 'refill');
+  assert.equal(odd.config.capacity, 56);
+}
 console.log('ok');

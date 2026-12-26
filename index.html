@@ -50,6 +50,7 @@
     <div id="legend"></div>
     <div id="tooltip" hidden></div>
     <div id="floaters"></div>
+    <div id="odds" aria-hidden="true"></div>
 
     <dialog id="settings">
       <form method="dialog" class="settings-form">
@@ -59,6 +60,7 @@
           <input type="range" id="set-speed" min="0.5" max="6" step="0.5" value="1" />
         </label>
         <label class="row check"><input type="checkbox" id="set-follow" checked /> Camera follows the action</label>
+        <label class="row check"><input type="checkbox" id="set-odds" checked /> Show MENACE's chance of playing each square</label>
         <h3>MENACE's rules</h3>
         <label class="row">When box #1 runs out of beads
           <select id="set-empty">
@@ -72,6 +74,14 @@
           <label>Loss <input type="number" id="set-loss" min="-10" max="0" /></label>
         </div>
         <p class="hint">Beads added (or removed) per box after each game. Michie used +3, +1 and −1.</p>
+        <h3>Save file</h3>
+        <p class="hint">MENACE is saved in this browser after every game. Download it to keep a copy or move it to another device, then load it here.</p>
+        <div class="row files">
+          <button type="button" class="btn" id="btn-export">Download MENACE</button>
+          <button type="button" class="btn" id="btn-import">Load from a file…</button>
+          <input type="file" id="file-import" accept=".json,application/json" hidden />
+        </div>
+        <p class="hint" id="io-note" role="status" aria-live="polite"></p>
         <div class="row actions">
           <button type="button" class="btn danger" id="btn-reset">Reset MENACE (forget everything)</button>
           <button value="close" class="btn primary">Done</button>

@@ -632,11 +632,12 @@ export class World {
     const c = Math.min(2, Math.floor((lx + h) / B.cell)), r = Math.min(2, Math.floor((lz + h) / B.cell));
     return r * 3 + c;
   }
-  setHover(sq) {
+  // strong: the keyboard highlight, which has to stand out without a mouse pointer on it
+  setHover(sq, strong = false) {
     if (sq < 0) { this.hoverMat.opacity = 0; return; }
     const p = this.squarePos(sq, false);
     this.hoverSq.position.x = p.x; this.hoverSq.position.z = p.z;
-    this.hoverMat.opacity = 0.18;
+    this.hoverMat.opacity = strong ? 0.34 : 0.18;
   }
   makePiece(player) {
     const g = new THREE.Group();

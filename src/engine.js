@@ -21,14 +21,15 @@ export const isFull = (b) => b.every((v) => v !== EMPTY);
 export const emptySquares = (b) => b.reduce((a, v, i) => (v === EMPTY ? (a.push(i), a) : a), []);
 
 // ---- Symmetry -------------------------------------------------------------
-// Each transform maps a square index i to the index it moves to.
+// Each transform maps a square index i to the index it moves to. The label says how the board looks
+// from the drawing (drawing = transform of the board), so the quarter turns read the other way round.
 const rc = (i) => [Math.floor(i / 3), i % 3];
 const idx = (r, c) => r * 3 + c;
 const T_FUNCS = [
   { name: 'identity', label: 'the same as', css: 'none', f: (r, c) => [r, c] },
-  { name: 'rot90', label: 'rotated 90° clockwise from', css: 'rotate(90deg)', f: (r, c) => [c, 2 - r] },
+  { name: 'rot90', label: 'rotated 90° anticlockwise from', css: 'rotate(90deg)', f: (r, c) => [c, 2 - r] },
   { name: 'rot180', label: 'rotated 180° from', css: 'rotate(180deg)', f: (r, c) => [2 - r, 2 - c] },
-  { name: 'rot270', label: 'rotated 90° anticlockwise from', css: 'rotate(-90deg)', f: (r, c) => [2 - c, r] },
+  { name: 'rot270', label: 'rotated 90° clockwise from', css: 'rotate(-90deg)', f: (r, c) => [2 - c, r] },
   { name: 'flipH', label: 'a left–right mirror of', css: 'scaleX(-1)', f: (r, c) => [r, 2 - c] },
   { name: 'flipV', label: 'a top–bottom mirror of', css: 'scaleY(-1)', f: (r, c) => [2 - r, c] },
   { name: 'diag', label: 'a diagonal mirror of', css: 'matrix(0,1,1,0,0,0)', f: (r, c) => [c, r] },
@@ -237,11 +238,28 @@ export class Menace {
   serialize() {
     return JSON.stringify({ v: 1, config: this.config, beads: this.boxes.map((b) => b.moves.map((m) => b.beads[m])), used: this.boxes.map((b) => b.used), history: this.history.join('') });
   }
+  // Load a save (from this browser or a file). Everything is checked before anything changes, so a
+  // bad file throws and leaves this machine as it was.
   load(json) {
     const d = JSON.parse(json);
-    if (d.v !== 1 || d.beads.length !== this.boxes.length) throw new Error('incompatible save');
-    const { maxBeads, ...cfg } = d.config || {}; // maxBeads: older saves
-    this.config = { ...this.config, ...cfg };
+    const count = (n) => Number.isInteger(n) && n >= 0;
+    const int = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+    const bad = (why) => { throw new Error(`not a MENACE save: ${why}`); };
+    if (!d || d.v !== 1) bad('unknown format');
+    if (!Array.isArray(d.beads) || d.beads.length !== this.boxes.length) bad('wrong number of boxes');
+    this.boxes.forEach((b, i) => {
+      const row = d.beads[i];
+      if (!Array.isArray(row) || row.length > b.moves.length || !row.every(count)) bad(`box ${i + 1}`);
+    });
+    if (d.used != null && (!Array.isArray(d.used) || !d.used.every(count))) bad('usage counts');
+    if (d.history != null && (typeof d.history !== 'string' || !/^[WDL]*$/.test(d.history))) bad('game record');
+    // settings: keep the ones that make sense, ignore the rest (maxBeads came from older saves)
+    const c = d.config || {}, config = { ...this.config, reward: { ...this.config.reward } };
+    if (Array.isArray(c.initial) && c.initial.length === 4 && c.initial.every((n) => int(n, 1, 20))) config.initial = c.initial.slice();
+    for (const [k, lo, hi] of [['win', 0, 10], ['draw', -5, 10], ['loss', -10, 0]]) if (int(c.reward?.[k], lo, hi)) config.reward[k] = c.reward[k];
+    if (c.emptyBox === 'refill' || c.emptyBox === 'resign') config.emptyBox = c.emptyBox;
+    if (int(c.capacity, 1, 1000)) config.capacity = c.capacity;
+    this.config = config;
     this.boxes.forEach((b, i) => {
       b.beads = new Array(9).fill(0);
       b.moves.forEach((m, j) => (b.beads[m] = d.beads[i][j] ?? 0));

@@ -4,7 +4,9 @@ An interactive 3D replica of Donald Michie's 1961 **M**atchbox **E**ducable **N*
 By making clever use of symmetries you can represent every state of a tic-tac-toe board with only 304 matchboxes, one per position, which are filled with beads that represent the moves MENACE can make from that position.
 We learn the game through a form of reinforcement learning where if the AI won moves that led to a win are rewarded and if it lost then moves that led to a loss are punished. That means that MENACE improves as you play against it.
 
-**▶ [Play it in your browser](https://sqrtnot.github.io/MENACE/)** · [20-second demo video](demo/menace-demo.mp4)
+**▶ [Play it in your browser](https://sqrtnot.github.io/MENACE/)** · [watch a full game](https://sqrtnot.github.io/menace.html)
+
+It plays with a mouse, touch or the keyboard alone: the number keys play a square laid out like a keypad (7 8 9 is the top row), or the arrow keys move a highlight over the board and Space plays it. While MENACE decides, both boards show its chance of playing each square. MENACE saves itself in your browser, and Settings can download it to a file and load one back.
 
 ## Run it
 
@@ -12,7 +14,8 @@ We learn the game through a form of reinforcement learning where if the AI won m
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # static site in dist/
-npm test         # engine checks: 304 boxes, symmetry, learning
+npm test         # engine checks: 304 boxes, symmetry, learning, save files
+npm run smoke    # browser check: load, play a game by keyboard, download and load a save (needs Chrome)
 npm run bake     # redraw the wood and bead textures in src/textures/ (needs Chromium)
 ```
 
